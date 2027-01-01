@@ -34,7 +34,34 @@ mode(s.mode);$('hull').value=s.hull;$('hull').oninput=e=>s.hull=e.target.value
 $('seek').max=s.duration;$('seek').oninput=e=>{t=+e.target.value;playing=false;$('play').textContent='Play'}
 $('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play'}
 $('save').onclick=()=>{const a=document.createElement('a');a.download='scene.json';a.href='data:application/json,'+encodeURIComponent(JSON.stringify(s,null,2));a.click()}
-if(location.hash)window.frame=(scene,t,w)=>{draw(scene,t,w);const c=document.querySelector('canvas');if(!c.dataset.filter)return c.toDataURL().split(',')[1];const out=document.createElement('canvas');out.width=c.width;out.height=c.height;const ctx=out.getContext('2d');ctx.filter=c.dataset.filter;ctx.drawImage(c,0,0);return out.toDataURL().split(',')[1]}
+if(location.hash){
+ const {tune,assess,measure}=await import('./quality.js')
+ const canvas=document.querySelector('canvas')
+ function grade(source,tone,filter=''){
+  const out=document.createElement('canvas')
+  out.width=source.width;out.height=source.height
+  const ctx=out.getContext('2d')
+  ctx.filter=(filter+' brightness('+(tone.brightness??1)+') contrast('+(tone.contrast??1)+')').trim()
+  ctx.drawImage(source,0,0)
+  return out
+ }
+ window.review=(scene,fps)=>{
+  const times=[0,.25,.5,.75,1].map(p=>Math.round(p*(scene.duration*fps-1))/fps)
+  const sources=times.map(t=>{
+   draw(scene,t,640)
+   return grade(canvas,{},canvas.dataset.filter)
+  })
+  return {times,...tune(scene,tone=>assess(sources.map(source=>{
+   const c=grade(source,tone)
+   return measure(c.getContext('2d').getImageData(0,0,c.width,c.height).data)
+  })))}
+ }
+ window.frame=(scene,t,w)=>{
+  draw(scene,t,w)
+  const out=canvas.dataset.filter||scene.brightness||scene.contrast?grade(canvas,scene,canvas.dataset.filter):canvas
+  return out.toDataURL().split(',')[1]
+ }
+}
 else{
  let prev=''
  function update(now){

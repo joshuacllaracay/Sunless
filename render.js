@@ -7,14 +7,20 @@ import {existsSync} from 'node:fs'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {randomUUID} from 'node:crypto'
 import {serve} from './studio.js'
+import {inspectVideo} from './quality.js'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
 
 const fraction=z.number().min(0).max(1)
+const tone={brightness:z.number().min(.5).max(1.5).optional(),contrast:z.number().min(.5).max(1.5).optional()}
 export const Forest=z.object({
+ ...tone,
  mode:z.literal('forest').default('forest'),duration:z.number().int().min(1).max(30).default(5),
  wind:fraction.default(.78),push:fraction.default(.68),
  style:z.enum(['natural','cool','monochrome']).default('natural')
 }).strict()
 export const Scene=z.object({
+ ...tone,
  mode:z.enum(['draft','final']),hull:z.string().regex(/^#[0-9a-f]{6}$/i),
  waves:fraction,foam:fraction,rain:fraction,orbit:fraction,duration:z.number().int().min(1).max(30)
 }).strict()
@@ -46,6 +52,12 @@ export async function render(input,still=true,options={},signal){
    const ext=gl.getExtension('WEBGL_debug_renderer_info')
    return gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER)
   })
+  let review
+  if(options.review){
+   review=await page.evaluate((s,f)=>window.review(s,f),scene,fps)
+   if(failure)throw Error(failure)
+   Object.assign(scene,review.tone)
+  }
   if(!still){
    encoder=spawn('ffmpeg',['-loglevel','error','-framerate',String(fps),'-f','image2pipe','-vcodec','png','-i','pipe:0','-c:v','libx264','-pix_fmt','yuv420p','-crf','17','-movflags','+faststart','-f','mp4',path+'.part'],{windowsHide:true})
    encoder.stderr.on('data',b=>error+=b)
@@ -55,7 +67,8 @@ export async function render(input,still=true,options={},signal){
   const frames=still?1:scene.duration*fps
   for(let i=0;i<frames;i++){
    signal?.throwIfAborted()
-   const png=Buffer.from(await page.evaluate((...args)=>window.frame(...args),scene,still?scene.duration/2:i/fps,width),'base64')
+   const frame=still?Math.round((options.position??.5)*(scene.duration*fps-1)):i
+   const png=Buffer.from(await page.evaluate((...args)=>window.frame(...args),scene,frame/fps,width),'base64')
    if(failure)throw Error(failure+error)
    if(still)await writeFile(path+'.part',png)
    else await new Promise((ok,no)=>encoder.stdin.write(png,e=>e?no(e):ok()))
@@ -64,8 +77,18 @@ export async function render(input,still=true,options={},signal){
    encoder.stdin.end()
    if((await done)[0]!==0)throw Error(error||failure||'FFmpeg failed')
   }
+  if(review && !still){
+   const {stdout}=await promisify(execFile)('ffmpeg',['-v','error','-xerror','-i',path+'.part','-vf','scale=160:90','-fps_mode','passthrough','-pix_fmt','gray','-f','rawvideo','pipe:1'],
+    {encoding:'buffer',maxBuffer:16*1024*1024,windowsHide:true,signal})
+   review.encoded=inspectVideo(stdout,frames)
+  }
+  if(review){
+   review.scene=scene
+   review.report=path+'.json'
+   await writeFile(review.report,JSON.stringify({width,fps,...review},null,2))
+  }
   await rename(path+'.part',path)
-  return {path,device,frames,width,height:width*9/16,seconds:still?0:scene.duration}
+  return {path,device,frames,width,height:width*9/16,seconds:still?0:scene.duration,review}
  }finally{
   if(encoder&&encoder.exitCode===null){encoder.kill();await done}
   host.close();await browser?.close();await rm(path+'.part',{force:true})
@@ -74,8 +97,8 @@ export async function render(input,still=true,options={},signal){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [file='draft.json',action='preview',width='1280']=process.argv.slice(2)
  const scene=z.union([Scene,Forest]).parse(JSON.parse(await readFile(file,'utf8')))
- if(!['preview','video','enhance'].includes(action))throw Error('Use preview, video or enhance')
+ if(!['preview','video','enhance','review'].includes(action))throw Error('Use preview, video, enhance or review')
  if(action==='enhance'&&scene.mode!=='forest')scene.mode='final'
- console.log(await render(scene,action==='preview',{width:Number(width)}))
+ console.log(await render(scene,action==='preview',{width:Number(width),review:action==='review'}))
 }
 

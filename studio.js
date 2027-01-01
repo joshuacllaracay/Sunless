@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
 
 const files = {'/':'index.html','/scene.js':'scene.js','/draft.json':'draft.json'}
-for(const file of ['forest.js','woodland.png','perch.png'])files['/'+file]=file
+for(const file of ['quality.js','forest.js','woodland.png','perch.png'])files['/'+file]=file
 for(const file of ['three.module.js','three.core.js']) files['/'+file]='node_modules/three/build/'+file
 
 export async function serve(port=0){
