@@ -4,6 +4,53 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {Scene,draft,Options} from './render.js'
 import {serve} from './studio.js'
+import {Project,enhanceScene} from './core/spec.js'
+import {createScene,createParticles,enhance} from './sdk.js'
+import {readFile} from 'node:fs/promises'
+import puppeteer from 'puppeteer-core'
+import {browserPath,render} from './render.js'
+const example=JSON.parse(await readFile('examples/orbit.json','utf8'))
+test('particle motion uses absolute time and acceleration',()=>{
+ const {points,update}=createParticles({count:1,velocity:[0,2,0],acceleration:[0,-1,0],spread:0})
+ update(1)
+ assert.equal(points.geometry.attributes.position.getY(0),1.5)
+ update(3)
+ assert.equal(points.geometry.attributes.position.getY(0),0)
+})
+test('custom scenes validate, animate deterministically and restore the original rig',()=>{
+ const input={mode:'scene',duration:120,objects:[{shape:'box',endPosition:[4,2,0],roughness:.8}]}
+ const spec=enhanceScene(input,'neon')
+ assert.equal(spec.objects[0].roughness,.8)
+ assert.equal(spec.lighting,'neon')
+ for(const bad of [{objects:[]},{objects:[{shape:'cone',start:.8,end:.1}]},{duration:121},{source:'file:///secret'},{objects:[{shape:'sphere',scale:[1,-1,1]}]}])
+  assert.equal(Project.safeParse({...input,...bad}).success,false)
+ const {scene,update}=createScene(spec)
+ const mesh=scene.children[0]
+ update(60);assert.deepEqual(mesh.position.toArray(),[2,1,0])
+ update(0);assert.deepEqual(mesh.position.toArray(),[0,0,0])
+ const renderer={shadowMap:{enabled:false}}
+ scene.environment={}
+ const restore=enhance(scene,renderer,spec)
+ assert.equal(mesh.castShadow,true)
+ restore()
+ assert.equal(mesh.castShadow,false)
+ assert.equal(scene.children.length,1)
+ assert.equal(renderer.shadowMap.enabled,false)
+})
+test('studio applies valid edits and rejects invalid JSON',{skip:!process.env.RENDER_TEST},async()=>{
+ const host=await serve()
+ let browser
+ try{
+  browser=await puppeteer.launch({executablePath:browserPath(),args:['--enable-unsafe-swiftshader']})
+  const page=await browser.newPage()
+  await page.goto(host.url)
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('6 objects'))
+  await page.evaluate(()=>{document.querySelector('#source').value='{}';document.querySelector('#apply').click()})
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('mode'))
+ }finally{host.close();await browser?.close()}
+ const shot=await render({mode:'module',duration:5},true,{width:640,moduleSource:await readFile('examples/ribbon.mjs','utf8')})
+ console.log(shot.path)
+})
 import {assess,measure,tune,inspectVideo,improves} from './quality.js'
 
 test('healthy grades are preserved, regressions rejected, bad frames detected',()=>{
@@ -54,7 +101,7 @@ test('review memory persists across MCP sessions and isolates projects and famil
 
 test('bounded scene and render inputs',async()=>{
  const s=await draft()
- for(const patch of [{duration:100},{waves:-1},{mode:'unknown'},{path:'outside'},{hull:'bad'}])
+ for(const patch of [{duration:121},{waves:-1},{mode:'unknown'},{path:'outside'},{hull:'bad'}])
   assert.equal(Scene.safeParse({...s,...patch}).success,false)
  assert.equal(Options.safeParse({width:8000}).success,false)
 })
@@ -70,16 +117,23 @@ test('stdio client can enhance a draft without changing the shot',async()=>{
  const client=new Client({name:'test',version:'1'})
  await client.connect(new StdioClientTransport({command:process.execPath,args:['server.js']}))
  try{
-  assert.equal((await client.listTools()).tools.length,8)
+  assert.equal((await client.listTools()).tools.length,11)
   const call=async(name,args={})=>{
    const res=await client.callTool({name,arguments:args})
    assert.ok(!res.isError,res.content[0].text)
    return JSON.parse(res.content[0].text)
   }
   const s=await call('ocean_draft')
+  const enhanced=await call('enhance_scene',{scene:example,preset:'sunset'})
+  assert.equal(enhanced.lighting,'sunset')
+  assert.deepEqual(enhanced.camera,example.camera)
   const final=await call('enhance_ocean',{scene:s})
   assert.deepEqual(final,{...s,mode:'final'})
   if(process.env.RENDER_TEST){
+   console.log((await call('preview_scene',{scene:{...example,particles:{origin:[0,1,0]}},width:640})).path)
+   const video=await call('render_scene',{scene:example,width:1280,review:true})
+   assert.equal(video.review.encoded.frames,120)
+   console.log(video.path,video.review.encoded)
    const healthy=await call('preview_ocean',{scene:final,width:640,review:true})
    console.log('Baseline',healthy.review.before.issues,healthy.review.tone)
    assert.equal(healthy.review.attempts.length,0)
@@ -93,4 +147,3 @@ test('stdio client can enhance a draft without changing the shot',async()=>{
   }
  }finally{await client.close()}
 })
-

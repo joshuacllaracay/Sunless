@@ -1,0 +1,12 @@
+{
+  "mode":"scene","duration":5,"lighting":"studio","exposure":1.55,"background":"#182637","floor":"#121927","fog":0.065,
+  "camera":{"position":[-2.8,2.4,6.4],"endPosition":[2.6,2,5.8],"target":[0,1.45,0],"fov":41},
+  "objects":[
+    {"shape":"cylinder","scale":[2.7,0.22,2.7],"position":[0,0.11,0],"color":"#17253a","metalness":0.55,"roughness":0.24},
+    {"shape":"cylinder","scale":[2.57,0.04,2.57],"position":[0,0.24,0],"color":"#bb6f37","metalness":0.86,"roughness":0.22},
+    {"shape":"cylinder","scale":[2.45,0.09,2.45],"position":[0,0.305,0],"color":"#293c55"},
+    {"shape":"torus","position":[0,1.57,0],"scale":[2.35,2.35,0.52],"color":"#e1a35e","metalness":0.89,"roughness":0.22,"spin":[0,15,0]},
+    {"shape":"torus","position":[0,1.57,0],"scale":[1.78,1.78,0.8],"color":"#50b3af","metalness":0.7,"roughness":0.19,"rotation":[36,28,0],"spin":[42,-12,0]},
+    {"shape":"icosahedron","position":[0,1.57,0],"scale":[1,1,1],"color":"#f28c46","metalness":0.8,"roughness":0.21,"spin":[25,60,0]}
+  ]
+}

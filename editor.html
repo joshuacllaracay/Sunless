@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sunless • Scene studio</title>
+<style>
+*{box-sizing:border-box}body{background:#111416;color:#f4f5f1;font:15px system-ui;margin:0}
+main{max-width:1550px;margin:auto;padding:0 4vw}header,nav,footer{display:flex;align-items:center;gap:14px}
+header{padding:24px 0;border-bottom:1px solid #30363c}b{font-size:24px;letter-spacing:-1px;margin-right:auto}
+a{color:#b9ccc6}section{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,29%);gap:28px;margin:36px 0}
+canvas{display:block;width:100%;aspect-ratio:16/9;border-radius:14px;background:#192734}
+button,.open{cursor:pointer;border:0;font:600 14px system-ui;color:white;background:#30373b;padding:11px 15px;border-radius:8px}
+button:hover,.open:hover{filter:brightness(1.2)}.accent{background:#c8f69a;color:#15221a}
+footer{margin:16px 0}input[type=range]{flex:1;min-width:50px;accent-color:#c8f69a}
+textarea{display:block;resize:vertical;width:100%;height:clamp(270px,29vw,600px);background:#1c2226;color:#d7dfdf;border:1px solid #364247;padding:14px;border-radius:10px;margin:14px 0;font:13px/1.55 Consolas,monospace}
+small,output{font:12px monospace;color:#b3c1c2;letter-spacing:.06em}p{color:#bbc4c7;line-height:1.6}code{color:#c8f69a}
+@media(max-width:850px){section{grid-template-columns:1fr}header{flex-wrap:wrap}}
+</style>
+<main><header><b>☼ Sunless</b><a href="/ocean">Ocean demo</a><label class="open">Open JSON<input id="file" type="file" accept=".json" hidden></label><button id="save" class="accent">Save scene ↓</button></header>
+<section><article><canvas></canvas>
+<footer><button id="play">Pause</button><input aria-label="Playhead" type="range" min="0" max="5" step=".001" value="0" id="seek"><output id="time"></output></footer>
+<p>Save your scene as <code>scene.json</code> in the Sunless folder. Export a reviewed 720p MP4 from that folder with <code>node render.js scene.json review 1280</code></p></article>
+<aside><small>SCENE / JSON</small><textarea aria-label="Scene JSON" id="source" spellcheck="false"></textarea>
+<nav><button id="apply" class="accent">Apply changes</button><button id="reset">Load example</button></nav>
+<p id="status" role="status"></p></aside></section></main>
+<script type="importmap">{"imports":{"three":"/three.module.js","three/addons/environments/RoomEnvironment.js":"/room.js"}}</script>
+<script type="module">
+import * as T from 'three'
+import {createScene,enhance} from './sdk.js'
+const $=id=>document.getElementById(id)
+const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true})
+renderer.setSize(1280,720,false)
+let shot,clean,playing=true,last=performance.now(),t=0
+async function apply(){
+ const response=await fetch('/validate',{method:'POST',body:$('source').value})
+ if(!response.ok){$('status').textContent=await response.text();return}
+ const spec=await response.json()
+ clean?.()
+ shot?.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
+ shot=createScene(spec)
+ clean=enhance(shot.scene,renderer,{...spec,target:spec.camera?.target})
+ renderer.domElement.style.filter='brightness('+(spec.brightness??1)+') contrast('+(spec.contrast??1)+')'
+ t=0;$('seek').max=spec.duration
+ $('status').textContent=spec.objects.length+' objects · '+spec.duration+' seconds · '+spec.lighting+' lighting'
+ return spec
+}
+async function example(){$('source').value=await (await fetch('/examples/orbit.json')).text();await apply()}
+$('file').onchange=async e=>{const f=e.target.files[0];if(f){$('source').value=await f.text();await apply()}}
+$('reset').onclick=example
+$('apply').onclick=apply
+$('save').onclick=async()=>{
+ const s=await apply()
+ if(!s)return
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(s,null,2)],{type:'application/json'}))
+ a.download='scene.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+function play(v){playing=v;$('play').textContent=v?'Pause':'Play'}
+$('play').onclick=()=>play(!playing)
+$('seek').oninput=()=>{play(false);t=+$('seek').value}
+await example()
+renderer.setAnimationLoop(now=>{
+ if(playing)t=(t+(now-last)/1000)%Number($('seek').max)
+ last=now;$('seek').value=t;$('time').value=t.toFixed(2)+'s'
+ shot.update(t);renderer.render(shot.scene,shot.camera)
+})
+</script></html>

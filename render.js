@@ -12,27 +12,32 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 
 const fraction=z.number().min(0).max(1)
-const tone={brightness:z.number().min(.5).max(1.5).optional(),contrast:z.number().min(.5).max(1.5).optional()}
+import {Project,enhanceScene,duration,tone} from './core/spec.js'
 export const Forest=z.object({
  ...tone,
- mode:z.literal('forest').default('forest'),duration:z.number().int().min(1).max(30).default(5),
+ mode:z.literal('forest').default('forest'),duration:duration.default(5),
  wind:fraction.default(.78),push:fraction.default(.68),
  style:z.enum(['natural','cool','monochrome']).default('natural')
 }).strict()
 export const Scene=z.object({
  ...tone,
  mode:z.enum(['draft','final']),hull:z.string().regex(/^#[0-9a-f]{6}$/i),
- waves:fraction,foam:fraction,rain:fraction,orbit:fraction,duration:z.number().int().min(1).max(30)
+ waves:fraction,foam:fraction,rain:fraction,orbit:fraction,duration
 }).strict()
 export const Options=z.object({
  width:z.union([z.literal(640),z.literal(1280),z.literal(1920)]).default(1280),
  fps:z.union([z.literal(24),z.literal(30)]).default(24)
 })
 export async function draft(){return Scene.parse(JSON.parse(await readFile(new URL('draft.json',import.meta.url),'utf8')))}
-export async function render(input,still=true,options={},signal){
- const scene=z.union([Scene,Forest]).parse(input),{width,fps}=Options.parse(options)
+export function browserPath(){
  const executablePath=[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p=>p&&existsSync(p))
  if(!executablePath)throw Error('Set CHROME_PATH to your Chrome or Edge executable')
+ return executablePath
+}
+export async function render(input,still=true,options={},signal){
+ const scene=options.moduleSource?z.object({mode:z.literal('module'),duration}).parse(input):z.union([Scene,Forest,Project]).parse(input)
+ const {width,fps}=Options.parse(options)
+ const executablePath=browserPath()
  const dir=fileURLToPath(new URL('./renders/',import.meta.url))
  await mkdir(dir,{recursive:true})
  const path=dir+scene.mode+'-'+randomUUID()+(still?'.png':'.mp4')
@@ -44,8 +49,9 @@ export async function render(input,still=true,options={},signal){
   let failure
   page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))failure=m.text()})
   page.on('pageerror',e=>failure=e.message)
-  await page.goto(host.url+(scene.mode==='forest'?'#forest':'#render'))
+  await page.goto(host.url+'/ocean'+(['scene','module'].includes(scene.mode)?'#scene':scene.mode==='forest'?'#forest':'#render'))
   await page.waitForFunction(()=>window.frame||!document.querySelector('#status').textContent.startsWith('Initializing'))
+  if(options.moduleSource)await page.evaluate(source=>window.loadShot(source),options.moduleSource)
   const device=await page.evaluate(()=>{
    if(!window.frame)throw Error(document.querySelector('#status').textContent)
    const gl=document.querySelector('canvas').getContext('webgl2')
@@ -72,6 +78,7 @@ export async function render(input,still=true,options={},signal){
    if(failure)throw Error(failure+error)
    if(still)await writeFile(path+'.part',png)
    else await new Promise((ok,no)=>encoder.stdin.write(png,e=>e?no(e):ok()))
+   if(!still && ((i+1)%fps===0))await options.onProgress?.(i+1,frames)
   }
   if(encoder){
    encoder.stdin.end()
@@ -79,7 +86,7 @@ export async function render(input,still=true,options={},signal){
   }
   if(review && !still){
    const {stdout}=await promisify(execFile)('ffmpeg',['-v','error','-xerror','-i',path+'.part','-vf','scale=160:90','-fps_mode','passthrough','-pix_fmt','gray','-f','rawvideo','pipe:1'],
-    {encoding:'buffer',maxBuffer:16*1024*1024,windowsHide:true,signal})
+    {encoding:'buffer',maxBuffer:frames*160*90+65536,windowsHide:true,signal})
    review.encoded=inspectVideo(stdout,frames)
   }
   if(review){
@@ -96,9 +103,12 @@ export async function render(input,still=true,options={},signal){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [file='draft.json',action='preview',width='1280']=process.argv.slice(2)
- const scene=z.union([Scene,Forest]).parse(JSON.parse(await readFile(file,'utf8')))
+ const moduleSource=file.endsWith('.mjs')?await readFile(file,'utf8'):undefined
+ let scene=moduleSource?{mode:'module',duration:Number(process.argv[5]??5)}:z.union([Scene,Forest,Project]).parse(JSON.parse(await readFile(file,'utf8')))
  if(!['preview','video','enhance','review'].includes(action))throw Error('Use preview, video, enhance or review')
- if(action==='enhance'&&scene.mode!=='forest')scene.mode='final'
- console.log(await render(scene,action==='preview',{width:Number(width),review:action==='review'}))
+ if(action==='enhance'){
+  if(scene.mode==='scene')scene=enhanceScene(scene)
+  else if(scene.mode==='draft')scene.mode='final'
+ }
+ console.log(await render(scene,action==='preview',{width:Number(width),review:action==='review',moduleSource,onProgress:(i,n)=>console.error(i+'/'+n)}))
 }
-

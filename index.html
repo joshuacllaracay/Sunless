@@ -16,10 +16,11 @@ label{margin-top:21px;margin-bottom:7px}footer{margin-top:16px}#save{width:100%;
 <aside><h2>Scene controls</h2><nav><button id="draft">Draft</button><button id="final">Cinematic</button></nav>
 <div id="controls"></div><label>Hull paint<input type="color" id="hull"></label>
 <button id="save">Save scene JSON ↓</button><p>Use the saved file with the local renderer to export an MP4.</p></aside></section></main>
+<script type="importmap">{"imports":{"three":"/three.module.js","three/addons/environments/RoomEnvironment.js":"/room.js"}}</script>
 <script type="module">
 const $=id=>document.getElementById(id)
 try{
-const {draw}=await import(location.hash==='#forest'?'./forest.js':'./scene.js')
+const {draw}=await import(location.hash==='#scene'?'./core/player.js':location.hash==='#forest'?'./forest.js':'./scene.js')
 const s=await (await fetch('/draft.json')).json()
 let t=0,playing=!location.hash,last=performance.now()
 for(const [key,title] of Object.entries({waves:'Wave height',foam:'Foam & spray',rain:'Rain',orbit:'Camera arc'})){
