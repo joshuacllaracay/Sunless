@@ -1,0 +1,9 @@
+{
+  "mode": "draft",
+  "hull": "#df4926",
+  "waves": 0.75,
+  "rain": 0.52,
+  "foam": 0.8,
+  "orbit": 0.3,
+  "duration": 5
+}

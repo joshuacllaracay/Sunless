@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tideframe • Ocean studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101517;color:#edf4ef;font:15px system-ui}main{width:min(1400px,94%);margin:auto}
+header,footer,label,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:26px 0;border-bottom:1px solid #304043}b{font-size:22px;letter-spacing:-1px}
+small,output{font:12px monospace;letter-spacing:1px;color:#9aafa9}section{display:grid;grid-template-columns:1fr 270px;gap:28px;margin:32px 0}
+article{min-width:0}canvas{width:100%;aspect-ratio:16/9;display:block;border-radius:12px;background:#1a252b}
+aside{background:#1a2225;padding:22px;border-radius:12px}h2{margin:0 0 24px;font-size:19px}
+button{background:#293538;color:#e6eeea;border:0;border-radius:7px;padding:12px 16px;font-weight:600;cursor:pointer}
+button.active,#save{background:#a2f1cd;color:#123930}nav button{flex:1}input{accent-color:#a2f1cd;width:100%}input[type=color]{width:45px;border:none;background:transparent}
+label{margin-top:21px;margin-bottom:7px}footer{margin-top:16px}#save{width:100%;margin-top:26px}i{color:#a2f1cd}p{color:#a8bcb7;font-size:13px} @media(max-width:800px){section{grid-template-columns:1fr}}
+</style>
+<main><header><b><i>≋</i> Tideframe</b><small>01 / OCEAN STUDY</small></header>
+<section><article><canvas></canvas><footer><button id="play">Pause</button><input aria-label="Timeline" id="seek" type="range" min="0" max="5" step=".01" value="0"><output id="time">0.00s</output></footer><p id="status">Initializing WebGL…</p></article>
+<aside><h2>Scene controls</h2><nav><button id="draft">Draft</button><button id="final">Cinematic</button></nav>
+<div id="controls"></div><label>Hull paint<input type="color" id="hull"></label>
+<button id="save">Save scene JSON ↓</button><p>Use the saved file with the local renderer to export an MP4.</p></aside></section></main>
+<script type="module">
+const $=id=>document.getElementById(id)
+try{
+const {draw}=await import(location.hash==='#forest'?'./forest.js':'./scene.js')
+const s=await (await fetch('/draft.json')).json()
+let t=0,playing=!location.hash,last=performance.now()
+for(const [key,title] of Object.entries({waves:'Wave height',foam:'Foam & spray',rain:'Rain',orbit:'Camera arc'})){
+ const label=document.createElement('label'), slider=document.createElement('input'),out=document.createElement('output')
+ label.htmlFor=key;label.append(title,out);slider.type='range';slider.id=key;slider.min=0;slider.max=1;slider.step=.01;slider.value=s[key]
+ slider.oninput=()=>{s[key]=+slider.value;out.value=Math.round(s[key]*100)+'%';mode('final')}
+ out.value=Math.round(s[key]*100)+'%';$('controls').append(label,slider)
+}
+function mode(m){s.mode=m;for(const id of ['draft','final'])$(id).classList.toggle('active',id===m)}
+for(const id of ['draft','final'])$(id).onclick=()=>mode(id)
+mode(s.mode);$('hull').value=s.hull;$('hull').oninput=e=>s.hull=e.target.value
+$('seek').max=s.duration;$('seek').oninput=e=>{t=+e.target.value;playing=false;$('play').textContent='Play'}
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play'}
+$('save').onclick=()=>{const a=document.createElement('a');a.download='scene.json';a.href='data:application/json,'+encodeURIComponent(JSON.stringify(s,null,2));a.click()}
+if(location.hash)window.frame=(scene,t,w)=>{draw(scene,t,w);const c=document.querySelector('canvas');if(!c.dataset.filter)return c.toDataURL().split(',')[1];const out=document.createElement('canvas');out.width=c.width;out.height=c.height;const ctx=out.getContext('2d');ctx.filter=c.dataset.filter;ctx.drawImage(c,0,0);return out.toDataURL().split(',')[1]}
+else{
+ let prev=''
+ function update(now){
+  if(playing)t=(t+(now-last)/1000)%s.duration
+  last=now;$('seek').value=t;$('time').value=t.toFixed(2)+'s'
+  const key=JSON.stringify(s)+t
+  if(prev!==key)draw(s,t,960)
+  prev=key;requestAnimationFrame(update)
+ }
+ update(last);$('status').textContent='Local preview  /  16:9  •  Switch views to compare the same shot.'
+}
+}catch(e){document.querySelector('#status').textContent=e.message;console.error(e)}
+</script></html>
+
